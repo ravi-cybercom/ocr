@@ -39,3 +39,7 @@ Tests: `node --test tests/text.test.js`
 ## Credits
 
 Tesseract and its Gujarati and Hindi models (Apache 2.0), Tesseract.js (Apache 2.0), PDF.js (Apache 2.0).
+
+The Gujarati model was also trained on [Mozhi-Gujarati](https://ilocr.iiit.ac.in/dataset/5/), printed words from scanned
+books, by CVIT, IIIT Hyderabad ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The words were joined back into
+lines, and worn copies were made. The pictures themselves are not in this repository.

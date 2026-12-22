@@ -6,7 +6,7 @@
   var BASE = new URL('.', document.baseURI).href;
   var MODELS = { gu: 'gu', hi: 'dv', sa: 'dv', mix: 'gu+dv' };
   // Below this confidence a word is marked for a second look.
-  var DOUBT = 88;
+  var DOUBT = { gu: 90, other: 88 }; // the Gujarati model is surer of itself, so its bar is higher
   // Print whose lines are shorter than this many pixels is enlarged before reading.
   var SMALL_LINE = 34, GOOD_LINE = 50;
 
@@ -150,7 +150,7 @@
 
   // source: a canvas. Resolves to { lines: [{ start, words: [{ text, doubt, box }] }], sure }.
   function read(source) {
-    var worker;
+    var worker, doubtAt = pool && String(pool.models) === 'gu' ? DOUBT.gu : DOUBT.other;
     return borrow().then(function (w) {
       worker = w;
       var max = Math.sqrt(16e6 / (source.width * source.height));
@@ -176,7 +176,7 @@
       var lines = r.lines.map(function (l) {
         var words = root.OcrText.verseEnd(l.words.map(function (w) {
           var b = w.bbox;
-          return { text: root.OcrText.tidy(w.text), sure: w.confidence, doubt: w.confidence < DOUBT, box: [(b.x0 - RIM) / r.scale, (b.y0 - RIM) / r.scale, (b.x1 - RIM) / r.scale, (b.y1 - RIM) / r.scale] };
+          return { text: root.OcrText.tidy(w.text), sure: w.confidence, doubt: w.confidence < doubtAt, box: [(b.x0 - RIM) / r.scale, (b.y0 - RIM) / r.scale, (b.x1 - RIM) / r.scale, (b.y1 - RIM) / r.scale] };
         }));
         words.forEach(function (w) { all++; if (w.doubt) doubt++; });
         return { start: l.start, words: words };

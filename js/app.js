@@ -1,4 +1,4 @@
-import { openPdf, drawPage } from './pdf.js?v=2';
+import { openPdf, drawPage } from './pdf.js?v=3';
 
 const $ = id => document.getElementById(id);
 const Ocr = window.Ocr, OcrText = window.OcrText;
