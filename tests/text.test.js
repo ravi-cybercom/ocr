@@ -48,3 +48,14 @@ test('trusts text stored in a PDF only when it matches the picture', () => {
   assert.equal(T.trustStored(good.replace(/ત્/g, 'ત').replace(/્/g, ''), good), false);     // lost joined letters
   assert.equal(T.trustStored('', good), false);
 });
+
+test('English words replace unsure readings only', () => {
+  const W = (text, sure, x0, x1) => ({ text, sure, box: [x0, 0, x1, 20], doubt: sure < 90 });
+  const gu = [{ words: [W('ફાયદો,', 95, 0, 60), W('ઉ૭ઃ', 30, 70, 120), W('ડ્ઃ', 40, 130, 170), W('લાભ', 96, 180, 220)] }];
+  const en = [{ words: [W('sieil,', 88, 0, 60), W('Profit,', 95, 70, 120), W('gain', 90, 130, 170), W('cue', 90, 180, 220)] }];
+  assert.equal(T.mergeEnglish(gu, en)[0].words.map(w => w.text).join(' '), 'ફાયદો, Profit, gain લાભ');
+  // One stray word is left out.
+  assert.equal(T.mergeEnglish(gu, [{ words: [en[0].words[1]] }]), gu);
+  assert.equal(T.mergeEnglish(gu, [{ words: [] }]), gu);
+  assert.equal(T.maybeEnglish(gu), true);
+});

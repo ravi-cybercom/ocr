@@ -74,6 +74,65 @@
     return out;
   }
 
+  // Puts English words into a page read with an Indian-script model. lines and english are both lists of
+  // { words: [{ text, sure, box }] } from the same picture. An English word goes in only where the first
+  // reading was unsure of itself, because the English model also sees "words" in Gujarati letters.
+  var LATIN = /^[("'“‘\[{]*[A-Za-z][A-Za-z'’.-]*[)"'”’\]},.;:!?]*$/;
+  function mergeEnglish(lines, english) {
+    var O = { sure: 85, near: 45, main: 85, cover: 0.5, share: 0.12 };
+    var cand = [];
+    english.forEach(function (l) { l.words.forEach(function (w) {
+      var plain = /^[A-Za-z0-9 .,;:!?()\[\]'"“”‘’+&\/-]+$/.test(w.text);
+      if (plain) cand.push({ w: w, latin: LATIN.test(w.text), n: (w.text.match(/[A-Za-z]/g) || []).length, line: l });
+    }); });
+    // One stray word proves nothing: Gujarati letters now and then look like a short English word. So English
+    // goes in only as a run of words, or on a page where a good share of the words is English.
+    var all = 0; lines.forEach(function (l) { all += l.words.length; });
+    cand.forEach(function (c) { c.strong = c.latin && c.n >= 3 && c.w.sure >= O.sure; });
+    var rich = cand.filter(function (c) { return c.strong; }).length >= Math.max(2, all * O.share);
+    function at(i, c) { var d = cand[i]; return d && d.line === c.line ? d : null; }
+    cand.forEach(function (c, i) {
+      var a = at(i - 1, c), b = at(i + 1, c);
+      c.run = c.strong && (rich || !!(a && a.strong) || !!(b && b.strong));
+    });
+    cand.forEach(function (c, i) {
+      function by(k) { var d = at(i + k, c); return d && d.run; }
+      c.ok = c.run || (c.w.sure >= O.near && (by(-1) || by(1) || (by(-2) && by(2))));
+    });
+    cand = cand.filter(function (c) { return c.ok; });
+    if (!cand.length) return lines;
+    return lines.map(function (l) {
+      var y0 = Math.min.apply(null, l.words.map(function (w) { return w.box[1]; })), y1 = Math.max.apply(null, l.words.map(function (w) { return w.box[3]; }));
+      var here = cand.filter(function (c) {
+        var b = c.w.box, m = (b[1] + b[3]) / 2; return m > y0 && m < y1 && Math.min(b[3], y1) - Math.max(b[1], y0) > 0.6 * (b[3] - b[1]);
+      });
+      if (!here.length) return l;
+      var used = [], out = [];
+      l.words.forEach(function (w) {
+        var width = w.box[2] - w.box[0], cov = 0, over = [];
+        here.forEach(function (c) {
+          var o = Math.min(w.box[2], c.w.box[2]) - Math.max(w.box[0], c.w.box[0]), my = (c.w.box[1] + c.w.box[3]) / 2;
+          if (o > 0 && my > w.box[1] - 4 && my < w.box[3] + 4) { cov += o; if (o > 0.5 * (c.w.box[2] - c.w.box[0]) || o > 0.5 * width) over.push(c); }
+        });
+        if (over.length && cov >= O.cover * width && w.sure < O.main) { over.forEach(function (c) { if (used.indexOf(c) < 0) used.push(c); }); return; }
+        out.push(w);
+      });
+      if (!used.length) return l;
+      // Drop English words that sit on a word that was kept.
+      used = used.filter(function (c) { return !out.some(function (w) { return Math.min(w.box[2], c.w.box[2]) - Math.max(w.box[0], c.w.box[0]) > 0.4 * (c.w.box[2] - c.w.box[0]); }); });
+      out = out.concat(used.map(function (c) { return { text: c.w.text, sure: c.w.sure, doubt: c.w.sure < 80, box: c.w.box }; }));
+      out.sort(function (a, b) { return a.box[0] - b.box[0]; });
+      var r = {}; for (var k in l) r[k] = l[k]; r.words = out; return r;
+    });
+  }
+
+  // Whether enough of a page was read unsurely for a look with the English model to be worth the time.
+  function maybeEnglish(lines) {
+    var n = 0, low = 0;
+    lines.forEach(function (l) { l.words.forEach(function (w) { n++; if (w.sure < 85) low++; }); });
+    return low >= 2 && low >= n * 0.08;
+  }
+
   var LETTER = /[\u0905-\u0939\u0958-\u0961\u0A85-\u0AB9\u0AE0\u0AE1]/g;
 
   // How many things in the text cannot occur in correctly typed Gujarati or Devanagari.
@@ -115,5 +174,5 @@
     return distance(s, r) <= 0.02 * s.length + 1;
   }
 
-  return { tidy: tidy, verseEnd: verseEnd, faults: faults, letters: letters, distance: distance, trustStored: trustStored };
+  return { tidy: tidy, verseEnd: verseEnd, mergeEnglish: mergeEnglish, maybeEnglish: maybeEnglish, faults: faults, letters: letters, distance: distance, trustStored: trustStored };
 });

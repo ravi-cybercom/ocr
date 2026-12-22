@@ -8,7 +8,7 @@
   // Below this confidence a word is marked for a second look.
   var DOUBT = { gu: 90, other: 88 }; // the Gujarati model is surer of itself, so its bar is higher
   // Print whose lines are shorter than this many pixels is enlarged before reading.
-  var SMALL_LINE = 34, GOOD_LINE = 50;
+  var SMALL_LINE = 34, GOOD_LINE = 64;
 
   var pool = null; // { lang, workers, idle, waiting }
 
@@ -42,9 +42,20 @@
     });
   }
 
+  // The English model is fetched only when a page seems to hold English, and reads one page at a time.
+  var english = null; // { worker: promise, last: promise }
+  function readEnglish(canvas) {
+    if (!english) { var w = makeWorker('eng'); english = { worker: w, last: w }; }
+    var mine = english;
+    return (mine.last = mine.last.catch(function () {}).then(function () { return mine.worker; }).then(function (w) {
+      return w.recognize(canvas, { rotateAuto: true }, { text: false, blocks: true });
+    }));
+  }
+
   function close() {
     if (pool) pool.workers.forEach(function (w) { w.terminate(); });
     pool = null;
+    if (english) { english.worker.then(function (w) { w.terminate(); }, function () {}); english = null; }
   }
 
   function borrow() {
@@ -64,6 +75,7 @@
   }
 
   // Grey picture with uneven paper colour evened out. Returns a new canvas.
+  // Short runs are left alone: in a picture of one line, the upright strokes of letters are that tall.
   // Rules and frames down the side of a page confuse the first letter of each line, so they are
   // painted out. Strokes that cross them are kept.
   function dropFrames(g, w, h) {
@@ -71,7 +83,7 @@
     for (x = 0; x < w; x++) {
       for (y = 0, start = -1; y <= h; y++) {
         if (y < h && g[y * w + x] < DARK) { if (start < 0) start = y; continue; }
-        if (start >= 0 && y - start > h * 0.4) {
+        if (start >= 0 && y - start > Math.max(h * 0.4, 160)) {
           for (i = start; i < y; i++) {
             var l = x >= 5 && g[i * w + x - 5] < DARK, r = x < w - 5 && g[i * w + x + 5] < DARK;
             if (!(l && r)) for (var k = Math.max(0, x - 1); k <= Math.min(w - 1, x + 1); k++) if (k === x || g[i * w + k] < 230) g[i * w + k] = 255;
@@ -163,7 +175,7 @@
       return pass(scale).then(function (first) {
         var h = median(first.lines.map(function (l) { return l.bbox.y1 - l.bbox.y0; }));
         if (first.lines.length && h >= SMALL_LINE) return first;
-        var up = Math.min(max, scale * (h ? Math.min(3, GOOD_LINE / h) : 2));
+        var up = Math.min(max, scale * (h ? Math.min(5, GOOD_LINE / h) : 2));
         if (up < scale * 1.15) return first;
         return pass(up).then(function (second) {
           var a = score(first.lines), b = score(second.lines);
@@ -171,16 +183,24 @@
         });
       });
     }).then(function (r) {
-      giveBack(worker);
+      giveBack(worker); worker = null;
+      function simple(lines) {
+        return lines.map(function (l) {
+          return { start: l.start, words: root.OcrText.verseEnd(l.words.map(function (w) {
+            var b = w.bbox;
+            return { text: root.OcrText.tidy(w.text), sure: w.confidence, doubt: w.confidence < doubtAt, box: [(b.x0 - RIM) / r.scale, (b.y0 - RIM) / r.scale, (b.x1 - RIM) / r.scale, (b.y1 - RIM) / r.scale] };
+          })) };
+        });
+      }
+      var lines = simple(r.lines);
+      if (!root.OcrText.maybeEnglish(lines)) return lines;
+      // Without the English model the page is still read, only without its English words.
+      return readEnglish(prepare(source, r.scale)).then(function (e) {
+        return root.OcrText.mergeEnglish(lines, simple(linesOf(e.data)));
+      }, function () { return lines; });
+    }).then(function (lines) {
       var all = 0, doubt = 0;
-      var lines = r.lines.map(function (l) {
-        var words = root.OcrText.verseEnd(l.words.map(function (w) {
-          var b = w.bbox;
-          return { text: root.OcrText.tidy(w.text), sure: w.confidence, doubt: w.confidence < doubtAt, box: [(b.x0 - RIM) / r.scale, (b.y0 - RIM) / r.scale, (b.x1 - RIM) / r.scale, (b.y1 - RIM) / r.scale] };
-        }));
-        words.forEach(function (w) { all++; if (w.doubt) doubt++; });
-        return { start: l.start, words: words };
-      });
+      lines.forEach(function (l) { l.words.forEach(function (w) { all++; if (w.doubt) doubt++; }); });
       return { lines: lines, words: all, doubts: doubt };
     }, function (e) { if (worker) giveBack(worker); throw e; });
   }
