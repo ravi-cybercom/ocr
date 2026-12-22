@@ -4,8 +4,8 @@ A website that turns pictures and PDFs into text. Everything runs in the browser
 
 - **Languages:** Gujarati first, then Hindi and Sanskrit, and pages that mix them.
 - **Files:** JPG, PNG, WebP and other pictures the browser can open, and PDFs, scanned or typed, old fonts included.
-- **Words to check:** words the reader is unsure of are marked. Click one to see it on the page, and type over it to fix it.
-- **Text out:** copy a page, copy everything, or download a text file.
+- **Words to check:** words the reader is unsure of are marked yellow. Click one to see it on the page, and type over it to fix it.
+- **Text out:** show one page or the whole PDF, then copy it or download it as a text file. Text is shown in the Bhujmandir Hari font.
 
 ## Run it
 
@@ -30,6 +30,7 @@ See [docs/ACCURACY.md](docs/ACCURACY.md) for what was measured, on which pages, 
 | `js/ocr.js` | evens out the paper, enlarges small print, runs the recogniser on several pages at once |
 | `js/text.js` | tidies the text; decides when stored PDF text can be trusted |
 | `models/` | the reading models trained for this site |
+| `fonts/` | Bhujmandir Hari, by Bhuj Mandir, for showing the text |
 | `vendor/` | Tesseract.js and PDF.js, both Apache 2.0 |
 | `training/` | the scripts that made and tested the models |
 

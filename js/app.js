@@ -1,4 +1,4 @@
-import { openPdf, drawPage } from './pdf.js';
+import { openPdf, drawPage } from './pdf.js?v=2';
 
 const $ = id => document.getElementById(id);
 const Ocr = window.Ocr, OcrText = window.OcrText;
@@ -109,7 +109,7 @@ async function start(files) {
 
 async function readPage(i, me) {
   const p = pages[i];
-  p.state = 'busy'; if (i === at) show();
+  p.state = 'busy'; if (i === at) show(); else if (view === 'all') leaf(p);
   try {
     const { canvas, stored } = await p.load();
     if (me !== run) return;
@@ -125,7 +125,7 @@ async function readPage(i, me) {
     p.state = 'done';
   } catch (e) { console.error(e); p.state = 'bad'; }
   if (i !== at) p.canvas = null; // drawn again when shown, so long PDFs do not fill the memory
-  if (i === at) show();
+  if (i === at) show(); else if (view === 'all') { leaf(p); labels(); }
 }
 
 function finish() {
@@ -133,17 +133,17 @@ function finish() {
   const bad = pages.filter(p => p.state === 'bad').length, d = pages.reduce((s, p) => s + (p.doubts || 0), 0);
   if (bad === pages.length) { say(bad === 1 ? 'This file could not be read. Try a JPG, PNG or PDF.' : 'None of the pages could be read.', true); return; }
   const n = pages.length === 1 ? 'Done.' : `Done: ${pages.length - bad} pages read.`;
-  say(n + (bad ? ` ${bad} could not be read.` : '') + (d ? ` ${d} ${d === 1 ? 'word is' : 'words are'} marked to check.` : ''), bad > 0);
+  say(n + (bad ? ` ${bad} could not be read.` : '') + (d ? ` ${d} ${d === 1 ? 'word' : 'words'} to check, marked yellow.` : ''), bad > 0);
 }
 
 /* ---------- showing a page ---------- */
-let zoom = 1;
+let view = 'one';  // 'one': the page on show, 'all': every page of the files
 async function show() {
   const i = at, p = pages[i]; if (!p) return;
   $('pageNo').value = i + 1; $('pageNo').max = pages.length; $('pageCount').textContent = `of ${pages.length}`;
   $('prev').disabled = i === 0; $('next').disabled = i === pages.length - 1;
   $('spot').hidden = true;
-  drawText(p);
+  drawText();
   if (!p.canvas && p.state !== 'busy' && p.state !== 'wait') { try { p.canvas = (await p.load()).canvas; } catch { return; } }
   if (i !== at) { if (pages[i]) pages[i].canvas = null; return; }
   const v = $('view');
@@ -151,43 +151,102 @@ async function show() {
   else { v.width = 1; v.height = 1; }
 }
 
-function drawText(p) {
-  const box = $('text'); box.textContent = '';
-  box.contentEditable = p.state === 'done' ? 'plaintext-only' : 'false';
-  if (p.state === 'done' && box.contentEditable !== 'plaintext-only') box.contentEditable = 'true';
+// The text of one page as an element. It is made again only when the page's state changes, so edits
+// and yellow words stay as they are when the view changes.
+function leaf(p) {
+  if (p.el && p.elState === p.state) return p.el;
+  const box = p.el || document.createElement('div');
+  box.className = 'leaf'; box.textContent = ''; box._page = p; box.spellcheck = false;
+  p.el = box; p.elState = p.state;
+  const wait = t => { const d = document.createElement('div'); d.className = 'wait'; d.textContent = t; box.append(d); };
   if (p.state !== 'done') {
-    const d = document.createElement('div'); d.className = 'wait';
-    d.textContent = { wait: 'This page is waiting its turn.', busy: 'Reading this page…', bad: 'This page could not be read.' }[p.state];
-    box.append(d); $('note').textContent = ''; return;
+    box.removeAttribute('contenteditable'); box.removeAttribute('role');
+    wait({ wait: 'This page is waiting its turn.', busy: 'Reading this page…', bad: 'This page could not be read.' }[p.state]);
+    return box;
   }
-  if (p.edited != null) { box.textContent = p.edited; }
-  else {
-    p.lines.forEach((l, k) => {
-      const d = document.createElement('div'); if (l.start && k) d.className = 'gap';
-      l.words.forEach((w, j) => {
-        if (j) d.append(' ');
-        if (w.doubt) { const m = document.createElement('mark'); m.textContent = w.text; m._box = w.box; m.title = 'Check this word'; d.append(m); }
-        else d.append(w.text);
-      });
-      box.append(d);
+  if (!p.lines.length) { wait('No text was found on this page.'); return box; }
+  box.setAttribute('contenteditable', 'plaintext-only');
+  if (box.contentEditable !== 'plaintext-only') box.contentEditable = 'true';
+  box.setAttribute('role', 'textbox'); box.setAttribute('aria-multiline', 'true'); box.setAttribute('aria-label', `Text of page ${pages.indexOf(p) + 1}`);
+  p.lines.forEach((l, k) => {
+    const d = document.createElement('div'); if (l.start && k) d.className = 'gap';
+    l.words.forEach((w, j) => {
+      if (j) d.append(' ');
+      if (w.doubt) { const m = document.createElement('mark'); m.textContent = w.text; m._box = w.box; m.title = 'This word may be misread'; d.append(m); }
+      else d.append(w.text);
     });
-    if (!p.lines.length) { const d = document.createElement('div'); d.className = 'wait'; d.textContent = 'No text was found on this page.'; box.append(d); }
-  }
-  $('note').textContent = p.exact ? 'Taken from the text stored in the PDF' + (p.doubts ? `, ${p.doubts} to check` : '') : p.doubts ? `${p.doubts} marked to check` : '';
+    box.append(d);
+  });
+  return box;
 }
 
-$('text').addEventListener('click', e => {
-  const m = e.target.closest('mark'); if (!m || !m._box) { $('spot').hidden = true; return; }
+function drawText() {
+  const box = $('text'), many = pages.length > 1, all = many && view === 'all';
+  $('views').hidden = !many;
+  if (!all) box.replaceChildren(leaf(pages[at]));
+  else if (box._pages !== pages || !box._all) {
+    const parts = [];
+    pages.forEach((p, i) => {
+      const n = document.createElement('div'); n.className = 'leaf-no'; n.textContent = `Page ${i + 1}`;
+      parts.push(n, leaf(p));
+    });
+    box.replaceChildren(...parts);
+  } else leaf(pages[at]);
+  box._all = all; box._pages = pages;
+  labels();
+}
+
+function labels() {
+  const all = pages.length > 1 && view === 'all', shown = all ? pages : [pages[at]];
+  $('copy').textContent = pages.length < 2 ? 'Copy' : all ? 'Copy All Pages' : 'Copy This Page';
+  $('save').textContent = pages.length < 2 ? 'Download' : all ? 'Download All Pages' : 'Download This Page';
+  const d = shown.reduce((s, p) => s + (p.doubts || 0), 0), g = $('legend');
+  g.hidden = !d; g.textContent = '';
+  if (d) {
+    const m = document.createElement('mark'); m.textContent = 'Yellow';
+    g.append(m, ` words may be misread. Click one to see it on the page. ${d} here.`);
+  }
+}
+
+function setView(v) {
+  view = v;
+  document.querySelectorAll('#views button').forEach(b => { const on = b.dataset.view === v; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+  if (!pages.length) return;
+  drawText();
+  if (v === 'all') toLeaf(at); else $('text').scrollTop = 0;
+}
+document.querySelectorAll('#views button').forEach((b, i, l) => {
+  b.addEventListener('click', () => setView(b.dataset.view));
+  b.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const n = l[1 - i]; n.focus(); setView(n.dataset.view); } });
+});
+function toLeaf(i) {
+  const n = $('text').querySelectorAll('.leaf-no')[i], e = pages[i].el;
+  if (n && e) $('text').scrollTop = e.offsetTop - n.offsetHeight;
+}
+
+$('text').addEventListener('click', async e => {
+  const m = e.target.closest('mark'), l = e.target.closest('.leaf'); $('spot').hidden = true;
+  if (!m || !m._box || !l) return;
+  const i = pages.indexOf(l._page);
+  if (i !== at) { leave(); at = i; await show(); if (at !== i) return; }
   const v = $('view'), k = v.clientWidth / v.width, [a, b, c, d] = m._box, s = $('spot'), pad = 4;
   Object.assign(s.style, { left: a * k - pad + 'px', top: b * k - pad + 'px', width: (c - a) * k + 2 * pad + 'px', height: (d - b) * k + 2 * pad + 'px' });
-  s.hidden = false; s.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+  s.hidden = false;
+  const h = $('sheet'); h.scrollTo({ top: b * k - h.clientHeight / 2, left: a * k - h.clientWidth / 2, behavior: 'smooth' });
 });
-$('text').addEventListener('input', () => { const p = pages[at]; if (p && p.state === 'done') p.edited = $('text').innerText.replace(/\n\n(?=\S)/g, '\n').replace(/\u00A0/g, ' '); });
 
+// The typed-over text of a page, line by line.
+function plain(el) {
+  const inner = n => n.nodeType === 3 ? n.data : n.nodeName === 'BR' ? '\n' : [...n.childNodes].map(inner).join('');
+  return [...el.childNodes].map(n => (n.className === 'gap' ? '\n' : '') + inner(n).replace(/\n$/, '')).join('\n').replace(/\u00A0/g, ' ');
+}
+$('text').addEventListener('input', e => { const l = e.target.closest && e.target.closest('.leaf'); if (l && l._page.state === 'done') l._page.edited = plain(l); });
+
+function leave() { if (pages[at].state !== 'busy') pages[at].canvas = null; }
 function go(i) {
   i = Math.max(0, Math.min(pages.length - 1, i)); if (i === at || !pages.length) { $('pageNo').value = at + 1; return; }
-  if (pages[at].state !== 'busy') pages[at].canvas = null;
-  at = i; show(); $('sheet').scrollTop = 0; $('text').scrollTop = 0;
+  leave(); at = i; show(); $('sheet').scrollTop = 0;
+  if (view === 'all') toLeaf(i); else $('text').scrollTop = 0;
 }
 $('prev').onclick = () => go(at - 1);
 $('next').onclick = () => go(at + 1);
@@ -207,23 +266,21 @@ function pageText(p) {
   }
   return t.trim();
 }
-const allText = () => pages.map(pageText).filter(Boolean).join('\n\n');
-async function copy(t, btn) {
-  if (!t) return;
-  const was = btn.textContent;
-  try { await navigator.clipboard.writeText(t); btn.textContent = 'Copied'; } catch { btn.textContent = 'Copy was blocked'; }
-  setTimeout(() => { btn.textContent = was; }, 1400);
-}
-$('copyPage').onclick = e => copy(pages[at] ? pageText(pages[at]) : '', e.currentTarget);
-$('copyAll').onclick = e => copy(allText(), e.currentTarget);
+// What the two buttons act on: the page on show, or every page.
+const wanted = () => (pages.length > 1 && view === 'all' ? pages : pages.slice(at, at + 1)).map(pageText).filter(Boolean).join('\n\n');
+$('copy').onclick = async () => {
+  const t = wanted(), b = $('copy'); if (!t) return;
+  try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch { b.textContent = 'Copy was blocked'; }
+  setTimeout(labels, 1400);
+};
 $('save').onclick = () => {
-  const t = allText(); if (!t) return;
+  const t = wanted(); if (!t) return;
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + t.replace(/\n/g, '\r\n')], { type: 'text/plain;charset=utf-8' }));
-  a.download = name + '.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  a.download = name + (pages.length > 1 && view === 'one' ? ` page ${at + 1}` : '') + '.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 $('stop').onclick = () => {
   run++; Ocr.close(); bar(null); $('stop').hidden = true;
-  pages.forEach(p => { if (p.state === 'busy') p.state = 'wait'; });
+  pages.forEach(p => { if (p.state === 'busy') p.state = 'wait'; if (view === 'all') leaf(p); });
   say(`Stopped. ${pages.filter(p => p.state === 'done').length} of ${pages.length} pages were read.`); show();
 };
 
