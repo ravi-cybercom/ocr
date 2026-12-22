@@ -6,7 +6,7 @@
   var BASE = new URL('.', document.baseURI).href;
   var MODELS = { gu: 'gu', hi: 'dv', sa: 'dv', mix: 'gu+dv' };
   // Below this confidence a word is marked for a second look.
-  var DOUBT = 85;
+  var DOUBT = 88;
   // Print whose lines are shorter than this many pixels is enlarged before reading.
   var SMALL_LINE = 34, GOOD_LINE = 50;
 
@@ -64,6 +64,26 @@
   }
 
   // Grey picture with uneven paper colour evened out. Returns a new canvas.
+  // Rules and frames down the side of a page confuse the first letter of each line, so they are
+  // painted out. Strokes that cross them are kept.
+  function dropFrames(g, w, h) {
+    var DARK = 140, x, y, start, i;
+    for (x = 0; x < w; x++) {
+      for (y = 0, start = -1; y <= h; y++) {
+        if (y < h && g[y * w + x] < DARK) { if (start < 0) start = y; continue; }
+        if (start >= 0 && y - start > h * 0.4) {
+          for (i = start; i < y; i++) {
+            var l = x >= 5 && g[i * w + x - 5] < DARK, r = x < w - 5 && g[i * w + x + 5] < DARK;
+            if (!(l && r)) for (var k = Math.max(0, x - 1); k <= Math.min(w - 1, x + 1); k++) if (k === x || g[i * w + k] < 230) g[i * w + k] = 255;
+          }
+        }
+        start = -1;
+      }
+    }
+  }
+
+  // A white rim keeps letters that touch the edge of the picture from being cut.
+  var RIM = 24;
   function prepare(source, scale) {
     var w = Math.round(source.width * scale), h = Math.round(source.height * scale);
     var c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -101,9 +121,12 @@
         }
       }
     }
+    dropFrames(g, w, h);
     for (i = 0, j = 0; i < n; i++, j += 4) { d[j] = d[j + 1] = d[j + 2] = g[i]; d[j + 3] = 255; }
-    x.putImageData(img, 0, 0);
-    return c;
+    var out = document.createElement('canvas'); out.width = w + 2 * RIM; out.height = h + 2 * RIM;
+    var o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
+    o.putImageData(img, RIM, RIM);
+    return out;
   }
 
   function linesOf(data) {
@@ -151,12 +174,12 @@
       giveBack(worker);
       var all = 0, doubt = 0;
       var lines = r.lines.map(function (l) {
-        return { start: l.start, words: l.words.map(function (w) {
-          var t = root.OcrText.tidy(w.text), d = w.confidence < DOUBT;
-          all++; if (d) doubt++;
+        var words = root.OcrText.verseEnd(l.words.map(function (w) {
           var b = w.bbox;
-          return { text: t, doubt: d, box: [b.x0 / r.scale, b.y0 / r.scale, b.x1 / r.scale, b.y1 / r.scale] };
-        }) };
+          return { text: root.OcrText.tidy(w.text), sure: w.confidence, doubt: w.confidence < DOUBT, box: [(b.x0 - RIM) / r.scale, (b.y0 - RIM) / r.scale, (b.x1 - RIM) / r.scale, (b.y1 - RIM) / r.scale] };
+        }));
+        words.forEach(function (w) { all++; if (w.doubt) doubt++; });
+        return { start: l.start, words: words };
       });
       return { lines: lines, words: all, doubts: doubt };
     }, function (e) { if (worker) giveBack(worker); throw e; });

@@ -31,7 +31,8 @@ You need Tesseract 5 with its training tools, Node, and Python with `pillow`, `n
    and training starts from a far worse place.
 4. Train: `lstmtraining --continue_from guj.lstm --old_traineddata guj.traineddata --traineddata start/gu.traineddata
    --reset_learning_rate --learning_rate 0.0001 ...`. Higher rates made the model worse.
-5. Pack: `lstmtraining --stop_training --convert_to_int ...`, then `gzip` the result into `models/`.
+5. For Hindi and Sanskrit, add `dv.config` with `combine_tessdata -o`. Without it Tesseract skips lines where the top bar joins very long words.
+6. Pack: `lstmtraining --stop_training --convert_to_int ...`, then `gzip` the result into `models/`.
 
 ## Measuring
 

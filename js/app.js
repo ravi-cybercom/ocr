@@ -131,6 +131,7 @@ async function readPage(i, me) {
 function finish() {
   bar(null); $('stop').hidden = true;
   const bad = pages.filter(p => p.state === 'bad').length, d = pages.reduce((s, p) => s + (p.doubts || 0), 0);
+  if (bad === pages.length) { say(bad === 1 ? 'This file could not be read. Try a JPG, PNG or PDF.' : 'None of the pages could be read.', true); return; }
   const n = pages.length === 1 ? 'Done.' : `Done: ${pages.length - bad} pages read.`;
   say(n + (bad ? ` ${bad} could not be read.` : '') + (d ? ` ${d} ${d === 1 ? 'word is' : 'words are'} marked to check.` : ''), bad > 0);
 }

@@ -3,7 +3,7 @@ import re, unicodedata
 def norm(s):
     s = unicodedata.normalize('NFC', s)
     s = re.sub('[\u200b-\u200d\ufeff\u00ad]', '', s)
-    s = s.replace('।।', '॥').replace('“', '"').replace('”', '"').replace('‘', "'").replace('’', "'").replace('–', '-').replace('—', '-')
+    s = s.replace("''", '"').replace('।।', '॥').replace('“', '"').replace('”', '"').replace('‘', "'").replace('’', "'").replace("''", '"').replace('–', '-').replace('—', '-')
     return re.sub(r'\s+', ' ', s).strip()
 def dist(a, b):
     try:

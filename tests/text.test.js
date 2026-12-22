@@ -15,6 +15,22 @@ test('keeps digits in one script', () => {
   assert.equal(T.tidy('२0२6'), '२०२६');
   assert.equal(T.tidy('2026'), '2026');
 });
+test('tells look-alikes apart by where they stand', () => {
+  assert.equal(T.tidy('પ૪.'), '૫૪.'); assert.equal(T.tidy('૧પ'), '૧૫');
+  assert.equal(T.tidy('પાંચ'), 'પાંચ'); assert.equal(T.tidy('૫ાંચ'), 'પાંચ'); assert.equal(T.tidy('ક૫ડું'), 'કપડું');
+  assert.equal(T.tidy('अधिकृतो५स्ति।'), 'अधिकृतोऽस्ति।'); assert.equal(T.tidy('ः'), ':');
+  assert.equal(T.tidy('सर्वेःपि सर्वतोञपि'), 'सर्वेऽपि सर्वतोऽपि'); assert.equal(T.tidy('दुःख रामः'), 'दुःख रामः');
+  assert.equal(T.tidy('૨૫મી'), '૨૫મી');
+});
+test('puts verse ends together', () => {
+  const v = s => T.verseEnd(s.split(' ').map(text => ({ text: T.tidy(text) }))).map(w => w.text).join(' ');
+  assert.equal(v('ही सोउ । ४८ ॥।'), 'ही सोउ ॥ ४८ ॥');
+  assert.equal(v('न माना ।॥॥५०॥।'), 'न माना ॥५०॥');
+  assert.equal(v('ही सोई ।४७॥।'), 'ही सोई ॥४७॥');
+  assert.equal(v('सब लूखा ॥।'), 'सब लूखा ॥');
+  assert.equal(v('सततं मे ।'), 'सततं मे ।');
+  assert.equal(v('પ્રકરણ ૪૭'), 'પ્રકરણ ૪૭');
+});
 test('drops invisible marks', () => assert.equal(T.tidy('યંત્રવત્\u200C'), 'યંત્રવત્'));
 test('leaves correct text alone', () => {
   for (const s of ['શ્રીજીમહારાજની મૂર્તિ, સોળે કળાના શરદ પૂનમના ચંદ્ર તુલ્ય શોભતી હતી.', 'દુઃખ અને અંતઃકરણ', 'सर्वतोऽपि द्रवन्नाशु भीत्या गुहाः ॥ ५ ॥', 'ज़िंदगी में हँसी'])

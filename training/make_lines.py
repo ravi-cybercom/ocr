@@ -1,5 +1,6 @@
 """Draws training lines and turns them into Tesseract .lstmf files.
-usage: make_lines.py OUT gu|dv LINES SEED TEXTDIR"""
+usage: make_lines.py OUT gu|dv LINES SEED TEXTDIR [hard]
+hard: half of the words hold rare letters or joined forms."""
 import sys, os, re, json, random, subprocess, unicodedata
 from multiprocessing import Pool
 from render import *
@@ -39,6 +40,8 @@ def number(rng, dg):
     if k < .9: return d(rng.randint(1, 3)) + ',' + d(3)
     if k < .95: return d(4) + '-' + d(2)
     return d(rng.randint(1, 3)) + '.' + d(rng.randint(1, 2)) + rng.choice(['', '%'])
+
+HARD = re.compile('[ऽઽऋઋऐઐङઙञઞૐॐऑઑળ]|[्્][^्્]{1,2}[्્]|[र][्].{1,3}ं|ર્.{1,3}ં|[दહદहગग][ृૃ]|[ँઁ]|[ૌૈौै]')
 
 def text_line(rng, pools, script):
     r = rng.random(); acc = 0
@@ -117,7 +120,7 @@ def rough(im, rng):
     return Image.fromarray(x.astype(np.uint8))
 
 def job(a):
-    out, script, n, seed, texts = a
+    out, script, n, seed, texts, hard = a
     rng = random.Random(seed)
     if script == 'gu':
         pools = [(.72, words_from(f'{texts}/guj.training_text')), (.18, words_from(f'{texts}/san.training_text', to_gu)), (.10, words_from(f'{texts}/hin.training_text', to_gu))]
@@ -125,6 +128,12 @@ def job(a):
     else:
         pools = [(.5, words_from(f'{texts}/hin.training_text')), (.5, words_from(f'{texts}/san.training_text'))]
         fs, ok = DV_TRAIN, DV | PUNCT | DIG
+    if hard:
+        # Runs of ordinary words with every other word swapped for a hard one.
+        for i, (share, ws) in enumerate(pools):
+            h = [w for w in ws if HARD.search(w)]
+            av = [w for w in h if 'ऽ' in w or 'ઽ' in w]
+            pools[i] = (share, [w if rng.random() < .5 else rng.choice(av if av and rng.random() < .3 else h) for w in ws[:200000]])
     old = [f for f in fs if f[2]] + [f for f in fs if f[0] == 'Bhujmandir Hari']
     # texts for all lines first, so old-font conversion runs in one batch per font
     items = []
@@ -169,7 +178,8 @@ def job(a):
 
 if __name__ == '__main__':
     out, script, n, seed, texts = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+    hard = 'hard' in sys.argv
     os.makedirs(out, exist_ok=True)
     k = os.cpu_count()
-    with Pool(k) as p: r = p.map(job, [(out, script, n // k, seed + i, texts) for i in range(k)])
+    with Pool(k) as p: r = p.map(job, [(out, script, n // k, seed + i, texts, hard) for i in range(k)])
     print(sum(map(len, r)), 'batches')
