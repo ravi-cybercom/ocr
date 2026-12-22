@@ -49,6 +49,7 @@ wrong ones. On the old scans it marked half the words, and those held 90% of the
 - **Look-alikes:** ૫ and પ, ૬ and દ, ઃ and a colon, ઇ and ઈ.
 - **Decorative fonts:** Farsan is far worse than the rest.
 - **English** words are not read. Neither is handwriting.
+- **Mixed** mode reads each word with both models. It was tried on one page only, where it read the Hindi phrase but got some Gujarati words worse than Gujarati mode does.
 - **Tables and complicated columns** were not tested.
 - Only Chromium was tested. Firefox and Safari were not.
 
